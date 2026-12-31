@@ -6,9 +6,9 @@ from hashlib import sha256
 from os import PathLike, fspath, lstat
 from os.path import ALLOW_MISSING, join, realpath
 from pathlib import Path
-from stat import S_IMODE, S_ISDIR, S_ISLNK, S_ISREG
+from secrets import token_hex
+from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_IMODE, S_ISDIR, S_ISLNK, S_ISREG
 from string import ascii_lowercase
-from tempfile import NamedTemporaryFile
 from time import time
 from typing import Any
 
@@ -47,7 +47,9 @@ def _ensure_contained(base: Path, relative: Path) -> None:
         except FileNotFoundError:
             # Remaining components cannot exist if this one is missing.
             return
-        if S_ISLNK(info.st_mode):
+        if S_ISLNK(info.st_mode) or (
+            getattr(info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT
+        ):
             # Python 3.14's ALLOW_MISSING resolves existing links while
             # propagating errors other than missing files.
             resolved_base = Path(realpath(base, strict=ALLOW_MISSING))
@@ -168,8 +170,9 @@ def save(cache_file: Path, content: Any, *, mode: str = "") -> None:
     """Save data atomically, replacing the cache file only after a successful write.
 
     Use text (the default), binary or JSON storage. Text and JSON use UTF-8.
-    Existing read, write and execute permissions are preserved; new files are private to the
-    creating user. This provides atomic visibility, not power-loss durability.
+    Existing read, write and execute permissions are preserved; new files
+    respect the process umask. This provides atomic visibility, not
+    power-loss durability.
     """
     _validate_mode(mode)
     if mode == "json":
@@ -194,14 +197,14 @@ def save(cache_file: Path, content: Any, *, mode: str = "") -> None:
     temporary: Path | None = None
     try:
         binary = mode == "binary"
-        with NamedTemporaryFile(
-            mode="wb" if binary else "w",
+        # Exclusively create a random sibling with normal file permissions.
+        # This preserves the original umask behavior for shared caches.
+        candidate = target.parent / f".fscache-{token_hex(16)}"
+        with candidate.open(
+            mode="xb" if binary else "x",
             encoding=None if binary else "utf-8",
-            dir=target.parent,
-            prefix=".fscache-",
-            delete=False,
         ) as file:
-            temporary = Path(file.name)
+            temporary = candidate
             file.write(content)
 
         if permissions is not None:

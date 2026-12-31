@@ -19,3 +19,13 @@ def test_legacy_api(tmp_path):
     assert fscache.load(cache_file, unsafe=True) == "legacy"
     assert fscache.load(cache_file, unsafe=False) == "legacy"
     assert fscache.valid(cache_file, 3600)
+
+
+def test_existing_readable_cache_entry(tmp_path):
+    old_path = tmp_path / "https/example.com/index.html"
+    old_path.parent.mkdir(parents=True)
+    old_path.write_text("cached by older version", encoding="utf-8")
+    new_path = fscache.path("https://example.com/index.html", cache_dir=str(tmp_path))
+    assert new_path == old_path
+    assert fscache.valid(new_path)
+    assert fscache.load(new_path) == "cached by older version"

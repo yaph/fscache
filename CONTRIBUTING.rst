@@ -1,109 +1,39 @@
-.. highlight:: shell
-
-============
 Contributing
 ============
 
-Contributions are welcome, and they are greatly appreciated! Every little bit
-helps, and credit will always be given.
+Report bugs and feature requests at https://github.com/yaph/fscache/issues.
+Include a minimal reproduction, the Python version, operating system and
+expected behavior when reporting a bug.
 
-You can contribute in many ways:
+Development
+-----------
 
-Types of Contributions
-----------------------
+Install uv and use Python 3.14 or newer. Clone the repository and work on
+a development branch based on dev::
 
-Report Bugs
-~~~~~~~~~~~
+    git clone https://github.com/yaph/fscache.git
+    cd fscache
+    git switch dev
+    uv sync --locked
 
-Report bugs at https://github.com/yaph/fscache/issues.
+Run the checks before submitting changes::
 
-If you are reporting a bug, please include:
+    uv run --locked ruff check .
+    uv run --locked ruff format --check .
+    uv run --locked mypy
+    uv run --locked pytest
+    uv build
 
-* Your operating system name and version.
-* Any details about your local setup that might be helpful in troubleshooting.
-* Detailed steps to reproduce the bug.
+Format files with uv run ruff format . and run coverage with
+uv run coverage run -m pytest followed by uv run coverage report -m.
 
-Fix Bugs
-~~~~~~~~
+Keep changes focused, preserve documented API behavior, add deterministic
+tests for defects and new features, and update the README and changelog when
+behavior changes. Tests use temporary directories and do not require external
+services.
 
-Look through the GitHub issues for bugs. Anything tagged with "bug" and "help
-wanted" is open to whoever wants to implement it.
+Performance measurements
+------------------------
 
-Implement Features
-~~~~~~~~~~~~~~~~~~
-
-Look through the GitHub issues for features. Anything tagged with "enhancement"
-and "help wanted" is open to whoever wants to implement it.
-
-Write Documentation
-~~~~~~~~~~~~~~~~~~~
-
-fscache could always use more documentation, whether as part of the
-official fscache docs, in docstrings, or even on the web in blog posts,
-articles, and such.
-
-Submit Feedback
-~~~~~~~~~~~~~~~
-
-The best way to send feedback is to file an issue at https://github.com/yaph/fscache/issues.
-
-If you are proposing a feature:
-
-* Explain in detail how it would work.
-* Keep the scope as narrow as possible, to make it easier to implement.
-* Remember that this is a volunteer-driven project, and that contributions
-  are welcome :)
-
-Get Started!
-------------
-
-Ready to contribute? Here's how to set up `fscache` for local development.
-
-1. Fork the `fscache` repo on GitHub.
-2. Clone your fork locally::
-
-    $ git clone git@github.com:your_name_here/fscache.git
-
-3. Install your local copy into a virtualenv. Assuming you have virtualenvwrapper installed, this is how you set up your fork for local development::
-
-    $ mkvirtualenv fscache
-    $ cd fscache/
-    $ python setup.py develop
-
-4. Create a branch for local development::
-
-    $ git checkout -b name-of-your-bugfix-or-feature
-
-   Now you can make your changes locally.
-
-5. When you're done making changes, check that your changes pass flake8 and the
-   tests::
-
-    $ flake8 fscache tests
-    $ python setup.py test or py.test
-
-6. Commit your changes and push your branch to GitHub::
-
-    $ git add .
-    $ git commit -m "Your detailed description of your changes."
-    $ git push origin name-of-your-bugfix-or-feature
-
-7. Submit a pull request through the GitHub website.
-
-Pull Request Guidelines
------------------------
-
-Before you submit a pull request, check that it meets these guidelines:
-
-1. The pull request should include tests.
-2. If the pull request adds functionality, the docs should be updated. Put
-   your new functionality into a function with a docstring, and add the
-   feature to the list in README.rst.
-3. The pull request should work for Python 3.5, 3.6 and 3.7, and for PyPy.
-
-Tips
-----
-
-To run a subset of tests::
-
-$ py.test tests.test_fscache
+Run uv run --locked python benchmarks/benchmark.py. See benchmarks/README.md
+for the benchmark methodology.

@@ -27,3 +27,19 @@ jobs:
         run: uv run --locked pytest
       - name: Build
         run: uv build
+      - name: Smoke test installed wheel
+        run: |
+          wheel=$(find dist -maxdepth 1 -name '*.whl' -print -quit)
+          uv run --no-project --python 3.14 --with "$wheel" python -I -c '
+          from importlib.metadata import version
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import fscache
+          from fscache import fscache as cache
+          assert version("fscache") == fscache.__version__
+          with TemporaryDirectory() as directory:
+              path = cache.path("smoke.json", cache_dir=Path(directory))
+              cache.save(path, {"ok": True}, mode="json")
+              assert cache.valid(path)
+              assert cache.load(path, mode="json") == {"ok": True}
+          '

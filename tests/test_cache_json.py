@@ -64,3 +64,16 @@ def test_encoder_does_not_hide_unexpected_errors(tmp_path):
 
     with pytest.raises(RuntimeError, match="broken mapping"):
         fscache.save(tmp_path / "broken", BrokenMapping(), mode="json")
+
+
+def test_sequence_like_encoder_fallback(tmp_path):
+    class SequenceLike:
+        def __getitem__(self, index):
+            return [1, 2][index]
+
+        def __iter__(self):
+            return iter([1, 2])
+
+    path = tmp_path / "data"
+    fscache.save(path, SequenceLike(), mode="json")
+    assert fscache.load(path, mode="json") == [1, 2]

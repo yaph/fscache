@@ -67,7 +67,9 @@ def test_invalid_mode(tmp_path):
 def test_save_preserves_permissions(tmp_path):
     path = tmp_path / "cache"
     fscache.save(path, "before")
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    reference = tmp_path / "reference"
+    reference.write_text("normal file")
+    assert stat.S_IMODE(path.stat().st_mode) == stat.S_IMODE(reference.stat().st_mode)
     path.chmod(0o640)
     fscache.save(path, "after")
     assert stat.S_IMODE(path.stat().st_mode) == 0o640
@@ -148,3 +150,24 @@ def test_disappearing_file(tmp_path, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(Path, "stat", disappear)
         assert not fscache.valid(path, 60)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="requires POSIX FIFO support")
+def test_save_rejects_nonregular_file(tmp_path):
+    path = tmp_path / "fifo"
+    os.mkfifo(path)
+    with pytest.raises(ValueError, match="not a regular file"):
+        fscache.save(path, "content")
+    assert stat.S_ISFIFO(path.stat().st_mode)
+
+
+def test_temporary_name_conflict_preserves_both_files(tmp_path, monkeypatch):
+    path = tmp_path / "cache"
+    path.write_text("original")
+    collision = tmp_path / ".fscache-existing"
+    collision.write_text("other file")
+    monkeypatch.setattr(fscache, "token_hex", lambda _: "existing")
+    with pytest.raises(FileExistsError):
+        fscache.save(path, "replacement")
+    assert path.read_text() == "original"
+    assert collision.read_text() == "other file"
