@@ -87,3 +87,24 @@ def test_hash_index(tmp_path):
     path = fscache.path("key", cache_dir=tmp_path, hash_id=True, alpha_index="name")
     assert path.is_relative_to(tmp_path / ".hash")
     assert path.parent.name in "abcdef_"
+
+
+def test_symlink_loop_rejected(tmp_path):
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    with pytest.raises(OSError):
+        fscache.path("loop/file", cache_dir=tmp_path, create_dirs=False)
+
+
+def test_symlink_root_with_missing_suffix(tmp_path):
+    actual = tmp_path / "actual"
+    actual.mkdir()
+    link = tmp_path / "cache"
+    link.symlink_to(actual, target_is_directory=True)
+    assert fscache.path("nested/file", cache_dir=link) == link / "nested/file"
+    assert (actual / "nested").is_dir()
+
+
+def test_symlink_cannot_resolve_to_base(tmp_path):
+    (tmp_path / "root").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError):
+        fscache.path("root", cache_dir=tmp_path)

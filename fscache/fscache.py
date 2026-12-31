@@ -3,9 +3,10 @@
 import json
 import re
 from hashlib import sha256
-from os import PathLike
+from os import PathLike, fspath, lstat
+from os.path import ALLOW_MISSING, join, realpath
 from pathlib import Path
-from stat import S_IMODE, S_ISDIR, S_ISREG
+from stat import S_IMODE, S_ISDIR, S_ISLNK, S_ISREG
 from string import ascii_lowercase
 from tempfile import NamedTemporaryFile
 from time import time
@@ -14,8 +15,6 @@ from typing import Any
 from .encoder import JSONEncoder
 
 re_forbidden = re.compile(r"[^\.\w-]+")
-re_ws = re.compile(r"\s+")
-re_hyphen = re.compile(r"-+")
 
 
 def slugify(s: str) -> str:
@@ -25,7 +24,7 @@ def slugify(s: str) -> str:
     Different input strings may result in the same output.
     """
 
-    return re.sub(re_forbidden, " ", s.strip()).strip().replace(" ", "-")
+    return re_forbidden.sub(" ", s.strip()).strip().replace(" ", "-")
 
 
 def create_id(s: str, sep: str = "/") -> str:
@@ -36,6 +35,30 @@ def create_id(s: str, sep: str = "/") -> str:
     if sep and sep in s:
         return sep.join([slugify(part) for part in s.split(sep) if part])
     return slugify(s)
+
+
+def _ensure_contained(base: Path, relative: Path) -> None:
+    """Check existing path components without resolving the common base twice."""
+    current = fspath(base)
+    for part in relative.parts:
+        current = join(current, part)
+        try:
+            info = lstat(current)
+        except FileNotFoundError:
+            # Remaining components cannot exist if this one is missing.
+            return
+        if S_ISLNK(info.st_mode):
+            # Python 3.14's ALLOW_MISSING resolves existing links while
+            # propagating errors other than missing files.
+            resolved_base = Path(realpath(base, strict=ALLOW_MISSING))
+            resolved_target = Path(realpath(base / relative, strict=ALLOW_MISSING))
+            if resolved_target == resolved_base or not resolved_target.is_relative_to(
+                resolved_base
+            ):
+                raise ValueError(
+                    f"Cache path resolves outside the cache directory: {base / relative}"
+                )
+            return
 
 
 def path(
@@ -103,21 +126,15 @@ def path(
         ):
             raise ValueError(f"Invalid cache identifier: {cache_id!r}")
 
-    target = base / identifier
+    relative = Path(identifier)
     if alpha_index == "name":
-        first = target.name.lower()[0]
+        first = relative.name.lower()[0]
         if first not in ascii_lowercase:
             first = "_"
-        target = target.parent / first / target.name
+        relative = relative.parent / first / relative.name
 
-    resolved_base = base.resolve()
-    resolved_target = target.resolve()
-    if resolved_target == resolved_base or not resolved_target.is_relative_to(
-        resolved_base
-    ):
-        raise ValueError(
-            f"Cache identifier resolves outside the cache directory: {cache_id!r}"
-        )
+    _ensure_contained(base, relative)
+    target = base / relative
 
     if create_dirs:
         target.parent.mkdir(exist_ok=True, parents=True)
@@ -151,17 +168,20 @@ def save(cache_file: Path, content: Any, *, mode: str = "") -> None:
     """Save data atomically, replacing the cache file only after a successful write.
 
     Use text (the default), binary or JSON storage. Text and JSON use UTF-8.
-    Existing file permissions are preserved; new files are private to the
+    Existing read, write and execute permissions are preserved; new files are private to the
     creating user. This provides atomic visibility, not power-loss durability.
     """
     _validate_mode(mode)
     if mode == "json":
         content = json.dumps(content, cls=JSONEncoder)
 
-    # Preserve the behavior of writing through an existing symbolic link.
-    target = cache_file.resolve() if cache_file.is_symlink() else cache_file
+    # Use one metadata lookup in the common case of an ordinary file.
+    target = cache_file
     try:
-        existing = target.stat()
+        existing = target.lstat()
+        if S_ISLNK(existing.st_mode):
+            target = Path(realpath(target, strict=ALLOW_MISSING))
+            existing = target.stat()
     except FileNotFoundError:
         permissions = None
     else:
@@ -169,30 +189,25 @@ def save(cache_file: Path, content: Any, *, mode: str = "") -> None:
             raise IsADirectoryError(f"Cache file is a directory: {target}")
         if not S_ISREG(existing.st_mode):
             raise ValueError(f"Cache file is not a regular file: {target}")
-        permissions = S_IMODE(existing.st_mode)
+        permissions = S_IMODE(existing.st_mode) & 0o777
 
     temporary: Path | None = None
     try:
-        if mode == "binary":
-            with NamedTemporaryFile(
-                mode="wb", dir=target.parent, prefix=".fscache-", delete=False
-            ) as file:
-                temporary = Path(file.name)
-                file.write(content)
-        else:
-            with NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                dir=target.parent,
-                prefix=".fscache-",
-                delete=False,
-            ) as file:
-                temporary = Path(file.name)
-                file.write(content)
+        binary = mode == "binary"
+        with NamedTemporaryFile(
+            mode="wb" if binary else "w",
+            encoding=None if binary else "utf-8",
+            dir=target.parent,
+            prefix=".fscache-",
+            delete=False,
+        ) as file:
+            temporary = Path(file.name)
+            file.write(content)
 
         if permissions is not None:
             temporary.chmod(permissions)
         temporary.replace(target)
+        temporary = None
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

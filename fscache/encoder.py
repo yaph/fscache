@@ -4,6 +4,7 @@ import datetime
 import decimal
 import json
 import uuid
+from typing import Any
 
 
 class JSONEncoder(json.JSONEncoder):
@@ -12,7 +13,7 @@ class JSONEncoder(json.JSONEncoder):
     JSONEncoder that encodes date/timedelta, decimal types, generators and other basic python objects.
     """
 
-    def default(self, obj):
+    def default(self, obj: Any) -> Any:
         if isinstance(obj, datetime.datetime):
             representation = obj.isoformat()
             if representation.endswith("+00:00"):
@@ -34,8 +35,8 @@ class JSONEncoder(json.JSONEncoder):
             cls = list if isinstance(obj, (list, tuple)) else dict
             try:
                 return cls(obj)
-            except Exception:
+            except TypeError, ValueError:
                 pass
         if hasattr(obj, "__iter__"):
-            return tuple(item for item in obj)
+            return tuple(obj)
         return super().default(obj)

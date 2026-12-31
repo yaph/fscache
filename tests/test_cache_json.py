@@ -25,3 +25,42 @@ def test_json_round_trip(tmp_path):
     assert content["set"] == set(cached["set"])
     assert content["uuid"] == uuid.UUID(cached["uuid"])
     assert list(content["array"]) == cached["array"]
+
+
+def test_extended_json_types(tmp_path):
+    from datetime import UTC, date, timedelta
+
+    path = tmp_path / "extended"
+    fscache.save(
+        path,
+        {
+            "utc": datetime(2026, 1, 1, tzinfo=UTC),
+            "date": date(2026, 1, 1),
+            "duration": timedelta(seconds=42),
+            "generator": (i for i in range(3)),
+        },
+        mode="json",
+    )
+    assert fscache.load(path, mode="json") == {
+        "utc": "2026-01-01T00:00:00Z",
+        "date": "2026-01-01",
+        "duration": "42.0",
+        "generator": [0, 1, 2],
+    }
+
+
+def test_encoder_does_not_hide_unexpected_errors(tmp_path):
+    import pytest
+
+    class BrokenMapping:
+        def keys(self):
+            return ["key"]
+
+        def __getitem__(self, key):
+            raise RuntimeError("broken mapping")
+
+        def __iter__(self):
+            return iter(["fallback"])
+
+    with pytest.raises(RuntimeError, match="broken mapping"):
+        fscache.save(tmp_path / "broken", BrokenMapping(), mode="json")
