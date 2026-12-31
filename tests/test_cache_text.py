@@ -1,22 +1,10 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
 from fscache import fscache
 
 
-cache_dir = '.fscache'
-cache_file = fscache.path('test_content.txt', cache_dir=cache_dir)
-content = 'abc'
-
-
-# Create a cache file first.
-def test_save():
+def test_text_round_trip(tmp_path):
+    cache_file = fscache.path("test_content.txt", cache_dir=tmp_path)
+    content = "abc"
     fscache.save(cache_file, content)
-    assert cache_file.exists()
-
-
-def test_valid():
+    assert cache_file.is_file()
     assert fscache.valid(cache_file, lifetime=3600)
-
-
-def test_load():
     assert fscache.load(cache_file) == content

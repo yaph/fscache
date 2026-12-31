@@ -1,9 +1,7 @@
-# -*- coding: utf-8 -*-
 """A Python package for caching data in the file system."""
 
 import json
 import re
-
 from datetime import datetime, timedelta
 from pathlib import Path
 from string import ascii_lowercase
@@ -11,10 +9,9 @@ from typing import Any
 
 from .encoder import JSONEncoder
 
-
-re_forbidden = re.compile(r'[^\.\w-]+')
-re_ws = re.compile(r'\s+')
-re_hyphen = re.compile(r'-+')
+re_forbidden = re.compile(r"[^\.\w-]+")
+re_ws = re.compile(r"\s+")
+re_hyphen = re.compile(r"-+")
 
 
 def slugify(s: str) -> str:
@@ -24,10 +21,10 @@ def slugify(s: str) -> str:
     Different input strings may result in the same output.
     """
 
-    return re.sub(re_forbidden, ' ', s.strip()).strip().replace(' ', '-')
+    return re.sub(re_forbidden, " ", s.strip()).strip().replace(" ", "-")
 
 
-def create_id(s: str, sep: str = '/') -> str:
+def create_id(s: str, sep: str = "/") -> str:
     """Create a cache ID for given string that is a valid file path.
 
     Set `sep` to a valid directory separator to create sub directories as they occur in the string.
@@ -38,11 +35,12 @@ def create_id(s: str, sep: str = '/') -> str:
 
 
 def path(
-        cache_id: str,
-        *,  # keyword-only arguments
-        alpha_index: str = '',
-        cache_dir: str = '',
-        create_dirs: bool = True) -> Path:
+    cache_id: str,
+    *,  # keyword-only arguments
+    alpha_index: str = "",
+    cache_dir: str = "",
+    create_dirs: bool = True,
+) -> Path:
     """Return a pathlib.Path object pointing to the cache file.
 
     Parameters
@@ -71,16 +69,18 @@ def path(
     if cache_dir:
         p_cache = Path(cache_dir).expanduser()
         if not p_cache.exists():
-            raise FileNotFoundError(f'Cache directory does not exist: {p_cache.absolute()}')
+            raise FileNotFoundError(
+                f"Cache directory does not exist: {p_cache.absolute()}"
+            )
     else:
-        p_cache = Path(Path.home(), '.fscache')
+        p_cache = Path(Path.home(), ".fscache")
 
     p_cache = p_cache / create_id(cache_id)
 
-    if alpha_index == 'name':
+    if alpha_index == "name":
         first = p_cache.name.lower()[0]
         if first not in ascii_lowercase:
-            first = '_'
+            first = "_"
         p_cache = p_cache.parent.joinpath(first, p_cache.name)
 
     if create_dirs:
@@ -89,7 +89,7 @@ def path(
     return p_cache
 
 
-def load(cache_file: Path, *, mode: str = '', unsafe: bool = False):
+def load(cache_file: Path, *, mode: str = "", unsafe: bool = False):
     """Return the content of the cache file.
 
     Parameters
@@ -101,17 +101,17 @@ def load(cache_file: Path, *, mode: str = '', unsafe: bool = False):
         If `mode` is not set a text file is assumed. Set `mode` to `binary` for binary files like images or PDF files.
         Set to `json` to deserialize the file content into a Python object.
     """
-    if mode == 'binary':
+    if mode == "binary":
         return cache_file.read_bytes()
 
     content = cache_file.read_text()
-    if mode == 'json':
+    if mode == "json":
         content = json.loads(content)
 
     return content
 
 
-def save(cache_file: Path, content: Any, *, mode: str = ''):
+def save(cache_file: Path, content: Any, *, mode: str = ""):
     """Save data in cache file.
 
     Parameters
@@ -126,10 +126,10 @@ def save(cache_file: Path, content: Any, *, mode: str = ''):
         If `mode` is not set a text file is assumed. Set `mode` to `binary` for binary files like images or PDF files.
         Set to `json` to serialize the data.
     """
-    if mode == 'binary':
+    if mode == "binary":
         cache_file.write_bytes(content)
     else:
-        if mode == 'json':
+        if mode == "json":
             content = json.dumps(content, cls=JSONEncoder)
         cache_file.write_text(content)
 

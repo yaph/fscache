@@ -14,8 +14,8 @@ pip install fscache
 import requests
 from fscache import fscache
 
-url = 'https://example.com/index.html'
-cache_file = fscache.path(url, cache_dir='.fscache')
+url = "https://example.com/index.html"
+cache_file = fscache.path(url, cache_dir=".fscache")
 
 if fscache.valid(cache_file, lifetime=3600):
     content = fscache.load(cache_file)
