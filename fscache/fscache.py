@@ -2,12 +2,13 @@
 
 import json
 import re
-from datetime import datetime, timedelta
 from hashlib import sha256
 from os import PathLike
 from pathlib import Path
-from stat import S_ISDIR
+from stat import S_IMODE, S_ISDIR, S_ISREG
 from string import ascii_lowercase
+from tempfile import NamedTemporaryFile
+from time import time
 from typing import Any
 
 from .encoder import JSONEncoder
@@ -124,71 +125,92 @@ def path(
     return target
 
 
-def load(cache_file: Path, *, mode: str = "", unsafe: bool = False):
+def _validate_mode(mode: str) -> None:
+    if mode not in ("", "text", "binary", "json"):
+        raise ValueError(f"Unknown cache storage mode: {mode!r}")
+
+
+def load(cache_file: Path, *, mode: str = "", unsafe: bool = False) -> Any:
     """Return the content of the cache file.
 
-    Parameters
-    ----------
-    cache_file
-        The Path object representing the cache file.
-
-    mode
-        If `mode` is not set a text file is assumed. Set `mode` to `binary` for binary files like images or PDF files.
-        Set to `json` to deserialize the file content into a Python object.
+    Text (the default) and JSON are decoded as UTF-8. Use mode="binary"
+    to read bytes or mode="json" to deserialize JSON. The unsafe
+    argument is retained for compatibility and has no effect.
     """
+    _validate_mode(mode)
     if mode == "binary":
         return cache_file.read_bytes()
 
-    content = cache_file.read_text()
+    content = cache_file.read_text(encoding="utf-8")
     if mode == "json":
-        content = json.loads(content)
-
+        return json.loads(content)
     return content
 
 
-def save(cache_file: Path, content: Any, *, mode: str = ""):
-    """Save data in cache file.
+def save(cache_file: Path, content: Any, *, mode: str = "") -> None:
+    """Save data atomically, replacing the cache file only after a successful write.
 
-    Parameters
-    ----------
-    cache_file
-        The Path object representing the cache file.
-
-    content
-        The content to store in the cache file.
-
-    mode
-        If `mode` is not set a text file is assumed. Set `mode` to `binary` for binary files like images or PDF files.
-        Set to `json` to serialize the data.
+    Use text (the default), binary or JSON storage. Text and JSON use UTF-8.
+    Existing file permissions are preserved; new files are private to the
+    creating user. This provides atomic visibility, not power-loss durability.
     """
-    if mode == "binary":
-        cache_file.write_bytes(content)
+    _validate_mode(mode)
+    if mode == "json":
+        content = json.dumps(content, cls=JSONEncoder)
+
+    # Preserve the behavior of writing through an existing symbolic link.
+    target = cache_file.resolve() if cache_file.is_symlink() else cache_file
+    try:
+        existing = target.stat()
+    except FileNotFoundError:
+        permissions = None
     else:
-        if mode == "json":
-            content = json.dumps(content, cls=JSONEncoder)
-        cache_file.write_text(content)
+        if S_ISDIR(existing.st_mode):
+            raise IsADirectoryError(f"Cache file is a directory: {target}")
+        if not S_ISREG(existing.st_mode):
+            raise ValueError(f"Cache file is not a regular file: {target}")
+        permissions = S_IMODE(existing.st_mode)
+
+    temporary: Path | None = None
+    try:
+        if mode == "binary":
+            with NamedTemporaryFile(
+                mode="wb", dir=target.parent, prefix=".fscache-", delete=False
+            ) as file:
+                temporary = Path(file.name)
+                file.write(content)
+        else:
+            with NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=target.parent,
+                prefix=".fscache-",
+                delete=False,
+            ) as file:
+                temporary = Path(file.name)
+                file.write(content)
+
+        if permissions is not None:
+            temporary.chmod(permissions)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
-def valid(cache_file: Path, lifetime: int | None = None) -> bool:
-    """Check whether cache file is valid.
+def valid(cache_file: Path, lifetime: int | float | None = None) -> bool:
+    """Return whether a regular cache file exists and has not expired.
 
-    Parameters
-    ----------
-    cache_file
-        The Path object representing the cache file. Returns `False` if cache file doesn't exist.
-    lifetime
-        An integer value in seconds. If not set and the cache file exists returns `True`. Otherwise the lifetime is
-        compared to the file modification time.
+    Lifetime is measured in seconds from modification time. None means
+    no expiration; zero or a negative lifetime always means expired.
+    Missing files (including dangling symlinks) are not valid.
     """
-
-    if not cache_file.exists():
+    if lifetime is not None and lifetime <= 0:
         return False
-
-    if lifetime is None:
-        return True
-
-    mtime = datetime.fromtimestamp(cache_file.lstat().st_mtime)
-    if datetime.now() - timedelta(seconds=lifetime) < mtime:
-        return True
-
-    return False
+    try:
+        info = cache_file.stat()
+    except FileNotFoundError, NotADirectoryError:
+        return False
+    return S_ISREG(info.st_mode) and (
+        lifetime is None or time() - info.st_mtime < lifetime
+    )
