@@ -3,7 +3,10 @@
 import json
 import re
 from datetime import datetime, timedelta
+from hashlib import sha256
+from os import PathLike
 from pathlib import Path
+from stat import S_ISDIR
 from string import ascii_lowercase
 from typing import Any
 
@@ -38,10 +41,14 @@ def path(
     cache_id: str,
     *,  # keyword-only arguments
     alpha_index: str = "",
-    cache_dir: str = "",
+    cache_dir: str | PathLike[str] = "",
     create_dirs: bool = True,
+    hash_id: bool = False,
 ) -> Path:
     """Return a pathlib.Path object pointing to the cache file.
+
+    The cache directory must be trusted: containment checks protect against
+    existing symlinks, not concurrent modifications by an untrusted process.
 
     Parameters
     ----------
@@ -64,29 +71,57 @@ def path(
         An optional flag to control directory creation. By default directories determined from the cache ID will be
         created as needed. Set this to `False` to prevent directory creation. Useful if you know the cache directory
         exists and for tests.
+
+    hash_id
+        Use a SHA-256 digest of the original identifier in a sharded .hash
+        directory. This avoids slugification collisions and long file names.
+        The default preserves existing readable cache paths.
     """
 
+    if alpha_index not in ("", "name"):
+        raise ValueError(f"Unknown alphabetical index: {alpha_index!r}")
+    if not cache_id.strip():
+        raise ValueError("Cache identifier must not be empty")
+
     if cache_dir:
-        p_cache = Path(cache_dir).expanduser()
-        if not p_cache.exists():
-            raise FileNotFoundError(
-                f"Cache directory does not exist: {p_cache.absolute()}"
-            )
+        base = Path(cache_dir).expanduser()
+        if not S_ISDIR(base.stat().st_mode):
+            raise NotADirectoryError(f"Cache directory is not a directory: {base}")
     else:
-        p_cache = Path(Path.home(), ".fscache")
+        base = Path.home() / ".fscache"
 
-    p_cache = p_cache / create_id(cache_id)
+    if hash_id:
+        digest = sha256(cache_id.encode("utf-8")).hexdigest()
+        identifier = f".hash/{digest[:2]}/{digest}"
+    else:
+        identifier = create_id(cache_id)
+        if (
+            not identifier.strip("/")
+            or identifier.startswith("/")
+            or any(part in (".", "..") for part in identifier.split("/"))
+        ):
+            raise ValueError(f"Invalid cache identifier: {cache_id!r}")
 
+    target = base / identifier
     if alpha_index == "name":
-        first = p_cache.name.lower()[0]
+        first = target.name.lower()[0]
         if first not in ascii_lowercase:
             first = "_"
-        p_cache = p_cache.parent.joinpath(first, p_cache.name)
+        target = target.parent / first / target.name
+
+    resolved_base = base.resolve()
+    resolved_target = target.resolve()
+    if resolved_target == resolved_base or not resolved_target.is_relative_to(
+        resolved_base
+    ):
+        raise ValueError(
+            f"Cache identifier resolves outside the cache directory: {cache_id!r}"
+        )
 
     if create_dirs:
-        p_cache.parent.mkdir(exist_ok=True, parents=True)
+        target.parent.mkdir(exist_ok=True, parents=True)
 
-    return p_cache
+    return target
 
 
 def load(cache_file: Path, *, mode: str = "", unsafe: bool = False):
